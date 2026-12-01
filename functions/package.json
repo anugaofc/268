@@ -1,0 +1,12 @@
+{
+  "name": "trade-riders-functions",
+  "description": "Server-side Firebase Cloud Functions for Trade Riders Signals: FCM fanout, AES-256-GCM exchange credential vault, and RBAC governance.",
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^12.6.0",
+    "firebase-functions": "^5.1.1"
+  }
+}

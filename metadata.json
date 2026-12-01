@@ -1,0 +1,6 @@
+{
+  "name": "Trade Riders Signals",
+  "description": "Futuristic crypto trading signals, live Binance & Bybit market tracking, VIP access management, and automated trading bot dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

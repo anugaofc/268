@@ -1,0 +1,513 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[^/\\s]+@[^/\\s]+\\.[^/\\s]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrapMainAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'anugaofc@gmail.com';
+    }
+
+    function hasGovernance() {
+      return exists(/databases/$(database)/documents/app_settings/governance);
+    }
+
+    function governanceData() {
+      return get(/databases/$(database)/documents/app_settings/governance).data;
+    }
+
+    function isMainAdmin() {
+      return isSignedIn() && (
+        (hasGovernance() &&
+          ('mainAdminUid' in governanceData()) &&
+          governanceData().mainAdminUid is string &&
+          governanceData().mainAdminUid == request.auth.uid) ||
+        (hasGovernance() &&
+          (!('mainAdminUid' in governanceData()) || governanceData().mainAdminUid == null) &&
+          request.auth.token.email_verified == true &&
+          governanceData().mainAdminEmail == request.auth.token.email) ||
+        (!hasGovernance() && isBootstrapMainAdmin())
+      );
+    }
+
+    function isAdmin() {
+      return isMainAdmin() || (
+        isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isActiveVip() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.vipActive == true
+        && (!('vipExpiry' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.vipExpiry == null
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.vipExpiry > request.time);
+    }
+
+    // --- Validation Helpers ---
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'mainAdminEmail', 'maintenanceMode', 'freeSignalsEnabled',
+          'vipSignalsEnabled', 'tradingBotsEnabled', 'defaultExchangeTestnet',
+          'announcementBanner', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'mainAdminEmail', 'mainAdminUid', 'maintenanceMode', 'freeSignalsEnabled',
+          'vipSignalsEnabled', 'tradingBotsEnabled', 'defaultExchangeTestnet',
+          'announcementBanner', 'updatedAt'
+        ])
+        && data.mainAdminEmail is string && data.mainAdminEmail.size() >= 3 && data.mainAdminEmail.size() <= 128
+        && (!('mainAdminUid' in data) || (data.mainAdminUid is string && data.mainAdminUid.size() >= 1 && data.mainAdminUid.size() <= 128))
+        && data.maintenanceMode is bool
+        && data.freeSignalsEnabled is bool
+        && data.vipSignalsEnabled is bool
+        && data.tradingBotsEnabled is bool
+        && data.defaultExchangeTestnet is bool
+        && data.announcementBanner is string && data.announcementBanner.size() <= 300
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdmin(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'mainOwner', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'mainOwner', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == adminUid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.mainOwner is bool
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminInvite(data, inviteEmail) {
+      return data.keys().hasAll(['email', 'invitedByUid', 'invitedByEmail', 'createdAt'])
+        && data.keys().hasOnly(['email', 'invitedByUid', 'invitedByEmail', 'createdAt'])
+        && data.email is string && data.email == inviteEmail && data.email.size() >= 3 && data.email.size() <= 128
+        && data.invitedByUid is string && data.invitedByUid.size() >= 1 && data.invitedByUid.size() <= 128
+        && data.invitedByEmail is string && data.invitedByEmail.size() >= 3 && data.invitedByEmail.size() <= 128
+        && data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'vipActive', 'vipRequested', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoUrl', 'role', 'vipActive', 'vipExpiry', 'vipKeyId', 'vipRequested', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.role in ['FREE', 'VIP', 'ADMIN', 'MAIN_ADMIN']
+        && data.vipActive is bool
+        && (!('vipExpiry' in data) || data.vipExpiry is timestamp)
+        && (!('vipKeyId' in data) || (data.vipKeyId is string && data.vipKeyId.size() <= 64))
+        && data.vipRequested is bool
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isOptionalPositiveNumber(data, key) {
+      return !(key in data) || (data[key] is number && data[key] > 0);
+    }
+
+    function isValidSignal(data) {
+      return data.keys().hasAll([
+          'coin', 'pair', 'direction', 'entryPrice',
+          'tp1Hit', 'tp2Hit', 'tp3Hit', 'tp4Hit', 'tp5Hit', 'tp6Hit',
+          'category', 'status', 'creatorId', 'creatorEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'coin', 'pair', 'direction', 'entryPrice',
+          'tp1', 'tp2', 'tp3', 'tp4', 'tp5', 'tp6',
+          'tp1Hit', 'tp2Hit', 'tp3Hit', 'tp4Hit', 'tp5Hit', 'tp6Hit',
+          'sl', 'margin', 'leverage', 'notes',
+          'category', 'status', 'creatorId', 'creatorEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.coin is string && data.coin.size() >= 1 && data.coin.size() <= 20
+        && data.pair is string && data.pair.size() >= 3 && data.pair.size() <= 30
+        && data.direction in ['LONG', 'SHORT']
+        && data.entryPrice is number && data.entryPrice > 0
+        && isOptionalPositiveNumber(data, 'tp1')
+        && isOptionalPositiveNumber(data, 'tp2')
+        && isOptionalPositiveNumber(data, 'tp3')
+        && isOptionalPositiveNumber(data, 'tp4')
+        && isOptionalPositiveNumber(data, 'tp5')
+        && isOptionalPositiveNumber(data, 'tp6')
+        && isOptionalPositiveNumber(data, 'sl')
+        && data.tp1Hit is bool
+        && data.tp2Hit is bool
+        && data.tp3Hit is bool
+        && data.tp4Hit is bool
+        && data.tp5Hit is bool
+        && data.tp6Hit is bool
+        && (!('margin' in data) || (data.margin is string && data.margin.size() <= 60))
+        && (!('leverage' in data) || (data.leverage is int && data.leverage >= 1 && data.leverage <= 125))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && data.category in ['FREE', 'VIP']
+        && data.status in ['ACTIVE', 'COMPLETED', 'STOPPED_OUT', 'CANCELLED']
+        && data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 128
+        && data.creatorEmail is string && data.creatorEmail.size() >= 3 && data.creatorEmail.size() <= 128
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVipKey(data, keyId) {
+      return data.keys().hasAll([
+          'keyCode', 'durationDays', 'maxActivations', 'currentActivations',
+          'revoked', 'expiresAt', 'createdBy', 'activatedByUids', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'keyCode', 'durationDays', 'maxActivations', 'currentActivations',
+          'revoked', 'expiresAt', 'createdBy', 'activatedByUids', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keyCode is string && data.keyCode == keyId && data.keyCode.size() >= 6 && data.keyCode.size() <= 64
+        && data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650
+        && data.maxActivations is int && data.maxActivations >= 1 && data.maxActivations <= 1000
+        && data.currentActivations is int && data.currentActivations >= 0 && data.currentActivations <= data.maxActivations
+        && data.revoked is bool
+        && data.expiresAt is timestamp
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.activatedByUids is list && data.activatedByUids.size() <= 1000
+        && (data.activatedByUids.size() == 0 || data.activatedByUids[0] is string)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidExchangeConnection(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'exchange', 'label', 'maskedApiKey',
+          'testnet', 'tradeOnlyConfirmed', 'noWithdrawalConfirmed',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'exchange', 'label', 'maskedApiKey',
+          'testnet', 'tradeOnlyConfirmed', 'noWithdrawalConfirmed',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId
+        && data.exchange in ['BINANCE', 'BYBIT']
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 60
+        && data.maskedApiKey is string && data.maskedApiKey.size() >= 4 && data.maskedApiKey.size() <= 64
+        && data.testnet is bool
+        && data.tradeOnlyConfirmed is bool && data.tradeOnlyConfirmed == true
+        && data.noWithdrawalConfirmed is bool && data.noWithdrawalConfirmed == true
+        && data.status in ['CONNECTED', 'PENDING_BACKEND_EXECUTION', 'DISCONNECTED']
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTradingBot(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'exchange', 'pair', 'directionPreference',
+          'positionSizeUsdt', 'leverage', 'marginMode',
+          'tpTargetsCount', 'stopLossPercent', 'enabled',
+          'emergencyStopped', 'consentAccepted', 'testnetOnly',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'exchange', 'pair', 'directionPreference',
+          'positionSizeUsdt', 'leverage', 'marginMode',
+          'tpTargetsCount', 'stopLossPercent', 'enabled',
+          'emergencyStopped', 'consentAccepted', 'testnetOnly',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId
+        && data.exchange in ['BINANCE', 'BYBIT']
+        && data.pair is string && data.pair.size() >= 3 && data.pair.size() <= 30
+        && data.directionPreference in ['BOTH', 'LONG_ONLY', 'SHORT_ONLY']
+        && data.positionSizeUsdt is number && data.positionSizeUsdt > 0 && data.positionSizeUsdt <= 1000000
+        && data.leverage is int && data.leverage >= 1 && data.leverage <= 125
+        && data.marginMode in ['ISOLATED', 'CROSS']
+        && data.tpTargetsCount is int && data.tpTargetsCount >= 1 && data.tpTargetsCount <= 6
+        && data.stopLossPercent is number && data.stopLossPercent > 0 && data.stopLossPercent <= 100
+        && data.enabled is bool
+        && data.emergencyStopped is bool
+        && data.consentAccepted is bool
+        && (!data.enabled || data.consentAccepted == true)
+        && data.testnetOnly is bool
+        && data.status in ['ARMED', 'PAUSED', 'EMERGENCY_STOPPED']
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTradingOrder(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'botId', 'exchange', 'pair', 'side',
+          'quantityUsdt', 'leverage', 'entryPrice', 'status',
+          'testnet', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'botId', 'signalId', 'exchange', 'pair', 'side',
+          'quantityUsdt', 'leverage', 'entryPrice', 'status',
+          'testnet', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId
+        && data.botId is string && data.botId.size() >= 1 && data.botId.size() <= 128
+        && (!('signalId' in data) || (data.signalId is string && data.signalId.size() <= 128))
+        && data.exchange in ['BINANCE', 'BYBIT']
+        && data.pair is string && data.pair.size() >= 3 && data.pair.size() <= 30
+        && data.side in ['LONG', 'SHORT']
+        && data.quantityUsdt is number && data.quantityUsdt > 0
+        && data.leverage is int && data.leverage >= 1 && data.leverage <= 125
+        && data.entryPrice is number && data.entryPrice > 0
+        && data.status in ['QUEUED_TESTNET', 'FILLED_TESTNET', 'CANCELLED', 'REJECTED']
+        && data.testnet is bool
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['title', 'body', 'targetAudience', 'type', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['title', 'body', 'targetAudience', 'type', 'signalId', 'createdBy', 'createdAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 500
+        && data.targetAudience in ['ALL', 'FREE', 'VIP', 'ADMINS']
+        && data.type in ['SIGNAL_NEW', 'SIGNAL_UPDATE', 'TP_HIT', 'SL_UPDATE', 'SIGNAL_CLOSED', 'VIP_EXPIRY', 'ANNOUNCEMENT']
+        && (!('signalId' in data) || (data.signalId is string && data.signalId.size() <= 128))
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll(['action', 'actorUid', 'actorEmail', 'target', 'details', 'createdAt'])
+        && data.keys().hasOnly(['action', 'actorUid', 'actorEmail', 'target', 'details', 'createdAt'])
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 128
+        && data.target is string && data.target.size() >= 1 && data.target.size() <= 128
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 500
+        && data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- Collection Match Rules ---
+
+    match /app_settings/{settingId} {
+      allow get: if isSignedIn() && settingId == 'governance';
+      allow list: if isAdmin();
+      allow create: if isMainAdmin() && settingId == 'governance' && isValidAppSettings(incoming());
+      allow update: if isMainAdmin() && settingId == 'governance'
+        && isValidAppSettings(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'mainAdminEmail', 'mainAdminUid', 'maintenanceMode', 'freeSignalsEnabled',
+          'vipSignalsEnabled', 'tradingBotsEnabled', 'defaultExchangeTestnet',
+          'announcementBanner', 'updatedAt'
+        ])
+        && (
+          (incoming().mainAdminEmail == existing().mainAdminEmail &&
+           (!('mainAdminUid' in existing()) || incoming().mainAdminUid == existing().mainAdminUid))
+          ||
+          (('mainAdminUid' in incoming()) &&
+           incoming().mainAdminUid is string &&
+           exists(/databases/$(database)/documents/admins/$(incoming().mainAdminUid)))
+        );
+      allow delete: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isAdmin() || isOwner(adminUid);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(adminUid) && isValidAdmin(incoming(), adminUid) && (
+        isMainAdmin() ||
+        (request.auth.uid == adminUid &&
+         request.auth.token.email_verified == true &&
+         exists(/databases/$(database)/documents/admin_invites/$(request.auth.token.email)) &&
+         incoming().mainOwner == false)
+      );
+      allow update: if isMainAdmin() && isValidId(adminUid) && isValidAdmin(incoming(), adminUid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['mainOwner', 'displayName', 'updatedAt']);
+      allow delete: if isMainAdmin() && isValidId(adminUid) && adminUid != request.auth.uid && !existing().mainOwner;
+    }
+
+    match /admin_invites/{inviteEmail} {
+      allow get: if isMainAdmin() || (isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email == inviteEmail);
+      allow list: if isMainAdmin();
+      allow create: if isMainAdmin() && isValidEmailDocId(inviteEmail) && isValidAdminInvite(incoming(), inviteEmail);
+      allow update: if false;
+      allow delete: if isMainAdmin() || (isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email == inviteEmail);
+    }
+
+    function isValidVipRedemption(userId, keyId) {
+      let keyPath = /databases/$(database)/documents/vip_keys/$(keyId);
+      let keyAfter = getAfter(keyPath).data;
+      let keyBefore = get(keyPath).data;
+      return isValidId(keyId)
+        && exists(keyPath)
+        && !keyBefore.revoked
+        && keyBefore.expiresAt > request.time
+        && keyBefore.currentActivations < keyBefore.maxActivations
+        && !(userId in keyBefore.activatedByUids)
+        && keyAfter.currentActivations == keyBefore.currentActivations + 1
+        && userId in keyAfter.activatedByUids;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming(), userId)
+        && incoming().role == 'FREE'
+        && incoming().vipActive == false
+        && !('vipExpiry' in incoming())
+        && !('vipKeyId' in incoming());
+      allow update: if isValidId(userId) && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoUrl', 'vipRequested', 'updatedAt'
+          ])) ||
+          (isOwner(userId)
+            && existing().role in ['FREE', 'VIP']
+            && incoming().role == 'VIP'
+            && incoming().vipActive == true
+            && incoming().vipRequested == false
+            && ('vipKeyId' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'vipActive', 'vipExpiry', 'vipKeyId', 'vipRequested', 'updatedAt'
+            ])
+            && isValidVipRedemption(userId, incoming().vipKeyId)) ||
+          (isOwner(userId) && (
+            (isBootstrapMainAdmin()
+              && (!hasGovernance() || governanceData().mainAdminEmail == request.auth.token.email)
+              && incoming().role == 'MAIN_ADMIN'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'vipActive', 'updatedAt'])) ||
+            (exists(/databases/$(database)/documents/admins/$(userId))
+              && incoming().role in ['ADMIN', 'MAIN_ADMIN']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'vipActive', 'updatedAt']))
+          )) ||
+          (isMainAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoUrl', 'role', 'vipActive', 'vipExpiry', 'vipKeyId', 'vipRequested', 'updatedAt'
+          ])) ||
+          (isAdmin() && incoming().role in ['FREE', 'VIP'] && existing().role in ['FREE', 'VIP']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'vipActive', 'vipExpiry', 'vipKeyId', 'vipRequested', 'updatedAt'
+            ]))
+        );
+      allow delete: if isOwner(userId) || isMainAdmin();
+
+      match /exchange_connections/{connectionId} {
+        allow get: if isOwner(userId) && isValidId(connectionId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(connectionId) && isValidExchangeConnection(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(connectionId) && isValidExchangeConnection(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isOwner(userId) && isValidId(connectionId);
+      }
+
+      match /trading_bots/{botId} {
+        allow get: if isOwner(userId) && isValidId(botId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(botId) && isValidTradingBot(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(botId) && isValidTradingBot(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isOwner(userId) && isValidId(botId);
+      }
+
+      match /trading_orders/{orderId} {
+        allow get: if isOwner(userId) && isValidId(orderId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(orderId) && isValidTradingOrder(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(orderId) && isValidTradingOrder(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isOwner(userId) && isValidId(orderId);
+      }
+    }
+
+    match /signals/{signalId} {
+      allow get: if isSignedIn() && isValidId(signalId) && (resource.data.category == 'FREE' || isAdmin() || isActiveVip());
+      allow list: if isSignedIn() && (resource.data.category == 'FREE' || isAdmin() || isActiveVip());
+      allow create: if isAdmin() && isValidId(signalId) && isValidSignal(incoming()) && incoming().creatorId == request.auth.uid;
+      allow update: if isAdmin() && isValidId(signalId) && isValidSignal(incoming())
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(signalId);
+    }
+
+    match /vip_keys/{keyId} {
+      allow get: if isAdmin() || (isSignedIn() && isValidId(keyId));
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(keyId) && isValidVipKey(incoming(), keyId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().currentActivations == 0
+        && incoming().activatedByUids.size() == 0;
+      allow update: if isValidId(keyId) && isValidVipKey(incoming(), keyId)
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isSignedIn()
+            && !existing().revoked
+            && existing().expiresAt > request.time
+            && existing().currentActivations < existing().maxActivations
+            && !(request.auth.uid in existing().activatedByUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['currentActivations', 'activatedByUids', 'updatedAt'])
+            && incoming().currentActivations == existing().currentActivations + 1
+            && incoming().activatedByUids.size() == existing().activatedByUids.size() + 1
+            && request.auth.uid in incoming().activatedByUids
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.vipActive == true
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.vipKeyId == keyId) ||
+          isAdmin()
+        );
+      allow delete: if isAdmin() && isValidId(keyId);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (
+        isAdmin() ||
+        (isActiveVip() && resource.data.targetAudience in ['ALL', 'VIP']) ||
+        (isSignedIn() && resource.data.targetAudience in ['ALL', 'FREE'])
+      );
+      allow list: if isAdmin() ||
+        (isActiveVip() && resource.data.targetAudience in ['ALL', 'VIP']) ||
+        (isSignedIn() && resource.data.targetAudience in ['ALL', 'FREE']);
+      allow create: if isAdmin() && isValidId(notificationId) && isValidNotification(incoming()) && incoming().createdBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(notificationId) && isValidNotification(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    match /admin_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAdminLog(incoming()) && incoming().actorUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

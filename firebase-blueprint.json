@@ -1,0 +1,259 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and RBAC role profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "Google account email" },
+        "displayName": { "type": "string", "description": "Display name" },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL" },
+        "role": { "type": "string", "enum": ["FREE", "VIP", "ADMIN", "MAIN_ADMIN"] },
+        "vipActive": { "type": "boolean" },
+        "vipExpiry": { "type": "string", "format": "date-time", "description": "Server timestamp for VIP expiration" },
+        "vipKeyId": { "type": "string", "description": "Activated VIP key code" },
+        "vipRequested": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "vipActive", "vipRequested", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Server-verified administrator entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "mainOwner": { "type": "boolean" },
+        "addedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "mainOwner", "addedBy", "createdAt", "updatedAt"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "Pending administrator invitation keyed by verified email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "invitedByUid": { "type": "string" },
+        "invitedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "invitedByUid", "invitedByEmail", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global application settings and Main Admin governance.",
+      "type": "object",
+      "properties": {
+        "mainAdminEmail": { "type": "string" },
+        "mainAdminUid": { "type": "string" },
+        "maintenanceMode": { "type": "boolean" },
+        "freeSignalsEnabled": { "type": "boolean" },
+        "vipSignalsEnabled": { "type": "boolean" },
+        "tradingBotsEnabled": { "type": "boolean" },
+        "defaultExchangeTestnet": { "type": "boolean" },
+        "announcementBanner": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mainAdminEmail", "maintenanceMode", "freeSignalsEnabled", "vipSignalsEnabled", "tradingBotsEnabled", "defaultExchangeTestnet", "announcementBanner", "updatedAt"]
+    },
+    "TradingSignal": {
+      "title": "TradingSignal",
+      "description": "Crypto trading signal with up to 6 optional take-profit levels, optional SL and margin.",
+      "type": "object",
+      "properties": {
+        "coin": { "type": "string" },
+        "pair": { "type": "string" },
+        "direction": { "type": "string", "enum": ["LONG", "SHORT"] },
+        "entryPrice": { "type": "number" },
+        "tp1": { "type": "number" },
+        "tp2": { "type": "number" },
+        "tp3": { "type": "number" },
+        "tp4": { "type": "number" },
+        "tp5": { "type": "number" },
+        "tp6": { "type": "number" },
+        "tp1Hit": { "type": "boolean" },
+        "tp2Hit": { "type": "boolean" },
+        "tp3Hit": { "type": "boolean" },
+        "tp4Hit": { "type": "boolean" },
+        "tp5Hit": { "type": "boolean" },
+        "tp6Hit": { "type": "boolean" },
+        "sl": { "type": "number" },
+        "margin": { "type": "string" },
+        "leverage": { "type": "integer" },
+        "notes": { "type": "string" },
+        "category": { "type": "string", "enum": ["FREE", "VIP"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "STOPPED_OUT", "CANCELLED"] },
+        "creatorId": { "type": "string" },
+        "creatorEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["coin", "pair", "direction", "entryPrice", "tp1Hit", "tp2Hit", "tp3Hit", "tp4Hit", "tp5Hit", "tp6Hit", "category", "status", "creatorId", "creatorEmail", "createdAt", "updatedAt"]
+    },
+    "VipKey": {
+      "title": "VipKey",
+      "description": "VIP activation key managed by administrators.",
+      "type": "object",
+      "properties": {
+        "keyCode": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "maxActivations": { "type": "integer" },
+        "currentActivations": { "type": "integer" },
+        "revoked": { "type": "boolean" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" },
+        "activatedByUids": { "type": "array" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["keyCode", "durationDays", "maxActivations", "currentActivations", "revoked", "expiresAt", "createdBy", "activatedByUids", "createdAt", "updatedAt"]
+    },
+    "ExchangeConnection": {
+      "title": "ExchangeConnection",
+      "description": "Non-secret exchange API connection metadata (secrets stay encrypted server-side).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "exchange": { "type": "string", "enum": ["BINANCE", "BYBIT"] },
+        "label": { "type": "string" },
+        "maskedApiKey": { "type": "string" },
+        "testnet": { "type": "boolean" },
+        "tradeOnlyConfirmed": { "type": "boolean" },
+        "noWithdrawalConfirmed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["CONNECTED", "PENDING_BACKEND_EXECUTION", "DISCONNECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "exchange", "label", "maskedApiKey", "testnet", "tradeOnlyConfirmed", "noWithdrawalConfirmed", "status", "createdAt", "updatedAt"]
+    },
+    "TradingBotConfig": {
+      "title": "TradingBotConfig",
+      "description": "User-authorized automated trading bot configuration.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "exchange": { "type": "string", "enum": ["BINANCE", "BYBIT"] },
+        "pair": { "type": "string" },
+        "directionPreference": { "type": "string", "enum": ["BOTH", "LONG_ONLY", "SHORT_ONLY"] },
+        "positionSizeUsdt": { "type": "number" },
+        "leverage": { "type": "integer" },
+        "marginMode": { "type": "string", "enum": ["ISOLATED", "CROSS"] },
+        "tpTargetsCount": { "type": "integer" },
+        "stopLossPercent": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "emergencyStopped": { "type": "boolean" },
+        "consentAccepted": { "type": "boolean" },
+        "testnetOnly": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ARMED", "PAUSED", "EMERGENCY_STOPPED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "exchange", "pair", "directionPreference", "positionSizeUsdt", "leverage", "marginMode", "tpTargetsCount", "stopLossPercent", "enabled", "emergencyStopped", "consentAccepted", "testnetOnly", "status", "createdAt", "updatedAt"]
+    },
+    "TradingOrder": {
+      "title": "TradingOrder",
+      "description": "Trading bot execution and order history record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "botId": { "type": "string" },
+        "signalId": { "type": "string" },
+        "exchange": { "type": "string", "enum": ["BINANCE", "BYBIT"] },
+        "pair": { "type": "string" },
+        "side": { "type": "string", "enum": ["LONG", "SHORT"] },
+        "quantityUsdt": { "type": "number" },
+        "leverage": { "type": "integer" },
+        "entryPrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["QUEUED_TESTNET", "FILLED_TESTNET", "CANCELLED", "REJECTED"] },
+        "testnet": { "type": "boolean" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "botId", "exchange", "pair", "side", "quantityUsdt", "leverage", "entryPrice", "status", "testnet", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Signal alerts and administrator announcements scoped by audience.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "targetAudience": { "type": "string", "enum": ["ALL", "FREE", "VIP", "ADMINS"] },
+        "type": { "type": "string", "enum": ["SIGNAL_NEW", "SIGNAL_UPDATE", "TP_HIT", "SL_UPDATE", "SIGNAL_CLOSED", "VIP_EXPIRY", "ANNOUNCEMENT"] },
+        "signalId": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "targetAudience", "type", "createdBy", "createdAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Immutable administrative audit log entry.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "target": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "actorUid", "actorEmail", "target", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles and RBAC role assignments"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Server-controlled administrator roster"
+    },
+    "/admin_invites/{inviteEmail}": {
+      "schema": { "$ref": "#/entities/AdminInvite" },
+      "description": "Pending admin email invitations created by Main Admin"
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global app settings and Main Admin governance document"
+    },
+    "/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/TradingSignal" },
+      "description": "FREE and VIP trading signals"
+    },
+    "/vip_keys/{keyId}": {
+      "schema": { "$ref": "#/entities/VipKey" },
+      "description": "VIP activation keys"
+    },
+    "/users/{userId}/exchange_connections/{connectionId}": {
+      "schema": { "$ref": "#/entities/ExchangeConnection" },
+      "description": "User's Binance/Bybit non-secret connection metadata"
+    },
+    "/users/{userId}/trading_bots/{botId}": {
+      "schema": { "$ref": "#/entities/TradingBotConfig" },
+      "description": "User's trading bot configurations"
+    },
+    "/users/{userId}/trading_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/TradingOrder" },
+      "description": "User's trading bot order and execution history"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Role-scoped signal alerts and admin announcements"
+    },
+    "/admin_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLog" },
+      "description": "Immutable admin audit logs"
+    }
+  }
+}
