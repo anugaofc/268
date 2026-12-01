@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -462,7 +462,11 @@ fun NotificationsScreen(
                         )
                     }
                 } else {
-                    items(notificationsState.data, key = { it.id }) { notif ->
+                    itemsIndexed(
+                        items = notificationsState.data,
+                        key = { index, notif -> notif.id.ifBlank { "notif_$index" } },
+                        contentType = { _, _ -> "notification_card" }
+                    ) { _, notif ->
                         GlassCard(
                             accentColor = if (notif.targetAudience == "VIP") RoyalGold else NeonBlue,
                             modifier = Modifier.fillMaxWidth()

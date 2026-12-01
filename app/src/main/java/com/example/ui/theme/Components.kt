@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -69,7 +70,7 @@ fun FuturisticBackdrop(
     } else {
         transition.animateFloat(
             initialValue = 0.11f,
-            targetValue = 0.23f,
+            targetValue = 0.22f,
             animationSpec = infiniteRepeatable(
                 animation = tween(4200),
                 repeatMode = RepeatMode.Reverse
@@ -78,41 +79,43 @@ fun FuturisticBackdrop(
         )
     }
 
+    val bgBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(DeepNavy, Color(0xFF080E1C), DeepNavy)
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(DeepNavy, Color(0xFF080E1C), DeepNavy)
-                )
-            )
+            .background(bgBrush)
+            .drawWithCache {
+                val step = 56.dp.toPx()
+                val gridColor = SurfaceBorder.copy(alpha = 0.14f)
+                val gridPath = Path().apply {
+                    var x = 0f
+                    while (x <= size.width) {
+                        moveTo(x, 0f)
+                        lineTo(x, size.height)
+                        x += step
+                    }
+                    var y = 0f
+                    while (y <= size.height) {
+                        moveTo(0f, y)
+                        lineTo(size.width, y)
+                        y += step
+                    }
+                }
+                onDrawBehind {
+                    drawPath(
+                        path = gridPath,
+                        color = gridColor,
+                        style = Stroke(width = 0.8f)
+                    )
+                }
+            }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Subtle institutional terminal grid
-            val step = 56.dp.toPx()
-            val gridColor = SurfaceBorder.copy(alpha = 0.14f)
-            var x = 0f
-            while (x <= size.width) {
-                drawLine(
-                    color = gridColor,
-                    start = Offset(x, 0f),
-                    end = Offset(x, size.height),
-                    strokeWidth = 0.8f
-                )
-                x += step
-            }
-            var y = 0f
-            while (y <= size.height) {
-                drawLine(
-                    color = gridColor,
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 0.8f
-                )
-                y += step
-            }
-
-            // Ambient radial desk glows
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(ElectricGreen.copy(alpha = glowAlpha), Color.Transparent),
@@ -153,20 +156,24 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            accentColor.copy(alpha = 0.78f),
-            SurfaceBorder.copy(alpha = 0.45f),
-            accentColor.copy(alpha = 0.25f)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val borderBrush = remember(accentColor) {
+        Brush.linearGradient(
+            colors = listOf(
+                accentColor.copy(alpha = 0.78f),
+                SurfaceBorder.copy(alpha = 0.45f),
+                accentColor.copy(alpha = 0.25f)
+            )
         )
-    )
-    val surfaceOverlay = Brush.verticalGradient(
-        colors = listOf(
-            accentColor.copy(alpha = 0.06f),
-            Color.Transparent
+    }
+    val surfaceOverlay = remember(accentColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                accentColor.copy(alpha = 0.06f),
+                Color.Transparent
+            )
         )
-    )
+    }
     if (onClick != null) {
         Card(
             onClick = onClick,
@@ -356,8 +363,13 @@ fun MarketRangeBar(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val span = (high - low).takeIf { it > 0.0 } ?: 1.0
-    val fraction = ((current - low) / span).toFloat().coerceIn(0.03f, 0.97f)
+    val safeLow = if (low.isFinite()) low else 0.0
+    val safeHigh = if (high.isFinite()) high else safeLow + 1.0
+    val safeCurrent = if (current.isFinite()) current else safeLow
+    val span = (safeHigh - safeLow).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+    val fraction = ((safeCurrent - safeLow) / span).toFloat().let {
+        if (it.isFinite()) it.coerceIn(0.03f, 0.97f) else 0.5f
+    }
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -427,19 +439,20 @@ fun LiveSparklineChart(
     lineColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val cleanPoints = remember(points) { points.filter { it.isFinite() } }
     Canvas(modifier = modifier) {
-        if (points.size < 2) return@Canvas
-        val min = points.minOrNull() ?: 0.0
-        val max = points.maxOrNull() ?: 1.0
-        val range = (max - min).takeIf { it > 0.0 } ?: 1.0
+        if (cleanPoints.size < 2 || size.width <= 0f || size.height <= 0f) return@Canvas
+        val min = cleanPoints.minOrNull() ?: 0.0
+        val max = cleanPoints.maxOrNull() ?: 1.0
+        val range = (max - min).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
 
         val path = Path()
         val fillPath = Path()
-        val stepX = size.width / (points.size - 1).coerceAtLeast(1)
+        val stepX = size.width / (cleanPoints.size - 1).coerceAtLeast(1)
 
-        points.forEachIndexed { index, value ->
+        cleanPoints.forEachIndexed { index, value ->
             val x = index * stepX
-            val normalizedY = ((value - min) / range).toFloat()
+            val normalizedY = ((value - min) / range).toFloat().coerceIn(0f, 1f)
             val y = size.height - (normalizedY * size.height * 0.85f) - size.height * 0.075f
             if (index == 0) {
                 path.moveTo(x, y)
@@ -449,7 +462,7 @@ fun LiveSparklineChart(
                 path.lineTo(x, y)
                 fillPath.lineTo(x, y)
             }
-            if (index == points.lastIndex) {
+            if (index == cleanPoints.lastIndex) {
                 fillPath.lineTo(x, size.height)
                 fillPath.close()
             }

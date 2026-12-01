@@ -113,7 +113,8 @@ fun MainDashboardScreen(
     val role = profile?.parsedRole ?: UserRole.FREE
     val hasVip = profile?.hasActiveVip() == true
     val signals = (signalsState as? UiState.Success)?.data.orEmpty()
-    val activeSignals = signals.filter { it.parsedStatus == SignalStatus.ACTIVE }
+    val activeSignals = remember(signals) { signals.filter { it.parsedStatus == SignalStatus.ACTIVE } }
+    val previewSignals = remember(activeSignals) { activeSignals.take(5) }
     val tickers = (marketState as? UiState.Success)?.data.orEmpty()
 
     LazyColumn(
@@ -353,9 +354,11 @@ fun MainDashboardScreen(
                     }
                 }
                 is UiState.Success -> {
-                    val featured = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT").mapNotNull { tickers[it] }
+                    val featured = remember(tickers) {
+                        listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT").mapNotNull { tickers[it] }
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(featured, key = { it.symbol }) { ticker ->
+                        items(featured, key = { it.symbol }, contentType = { "featured_ticker" }) { ticker ->
                             val isPositive = ticker.change24hPercent >= 0
                             val color = if (isPositive) ElectricGreen else CrimsonLoss
                             GlassCard(
@@ -472,7 +475,7 @@ fun MainDashboardScreen(
                 )
             }
         } else {
-            items(activeSignals.take(5), key = { it.id }) { signal ->
+            items(previewSignals, key = { it.id.ifBlank { it.hashCode() } }, contentType = { "signal_card" }) { signal ->
                 SignalSummaryCard(
                     signal = signal,
                     liveTicker = tickers[signal.pair],
@@ -518,6 +521,19 @@ fun LiveMarketScreen(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(MarketFilter.ALL) }
+    val filteredTickers = remember(marketState, searchQuery, filter) {
+        val values = (marketState as? UiState.Success)?.data?.values ?: emptyList()
+        values
+            .filter { searchQuery.isBlank() || it.symbol.contains(searchQuery.trim(), ignoreCase = true) }
+            .filter {
+                when (filter) {
+                    MarketFilter.ALL -> true
+                    MarketFilter.GAINERS -> it.change24hPercent >= 0.0
+                    MarketFilter.LOSERS -> it.change24hPercent < 0.0
+                }
+            }
+            .sortedByDescending { it.quoteVolume }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -603,17 +619,7 @@ fun LiveMarketScreen(
                 }
             }
             is UiState.Success -> {
-                val filtered = marketState.data.values
-                    .filter { searchQuery.isBlank() || it.symbol.contains(searchQuery.trim(), ignoreCase = true) }
-                    .filter {
-                        when (filter) {
-                            MarketFilter.ALL -> true
-                            MarketFilter.GAINERS -> it.change24hPercent >= 0.0
-                            MarketFilter.LOSERS -> it.change24hPercent < 0.0
-                        }
-                    }
-                    .sortedByDescending { it.quoteVolume }
-                if (filtered.isEmpty()) {
+                if (filteredTickers.isEmpty()) {
                     item {
                         EmptyStatePanel(
                             icon = Icons.Default.Search,
@@ -623,7 +629,7 @@ fun LiveMarketScreen(
                         )
                     }
                 } else {
-                    items(filtered, key = { it.symbol }) { ticker ->
+                    items(filteredTickers, key = { it.symbol }, contentType = { "market_ticker" }) { ticker ->
                         val positive = ticker.change24hPercent >= 0
                         val color = if (positive) ElectricGreen else CrimsonLoss
                         GlassCard(accentColor = color, modifier = Modifier.fillMaxWidth()) {
@@ -777,10 +783,10 @@ fun SignalSummaryCard(
 }
 
 fun formatPrice(value: Double): String {
+    if (!value.isFinite() || value <= 0.0) return "$0.00"
     return when {
         value >= 1000.0 -> String.format(Locale.US, "$%,.2f", value)
         value >= 1.0 -> String.format(Locale.US, "$%.4f", value)
-        value > 0.0 -> String.format(Locale.US, "$%.6f", value)
-        else -> "$0.00"
+        else -> String.format(Locale.US, "$%.6f", value)
     }
 }

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -9,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,10 +34,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,9 +48,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,8 +64,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +77,9 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.firebase.attemptAutoSignIn
 import com.example.data.firebase.onGoogleSignInClicked
+import com.example.model.MAIN_ADMIN_BOOTSTRAP_EMAIL
 import com.example.ui.theme.CyberPurple
+import com.example.ui.theme.DarkCharcoal
 import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.DeveloperFooter
 import com.example.ui.theme.ElectricGreen
@@ -291,13 +306,105 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var logoTapCount by remember { mutableIntStateOf(0) }
+    var lastTapMs by remember { mutableLongStateOf(0L) }
+    var showAdminRecoveryDialog by remember { mutableStateOf(false) }
+
+    fun triggerGoogleSignIn() {
+        errorMessage = null
+        isLoading = true
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                isLoading = false
+                onAuthSuccess()
+            },
+            onAuthError = { msg ->
+                isLoading = false
+                errorMessage = msg
+            },
+            scope = scope,
+            onAuthCancelled = {
+                isLoading = false
+                errorMessage = "Google Sign-In was cancelled. Tap below to try again."
+            }
+        )
+    }
 
     BackHandler(enabled = !isLoading) {
-        onBackToWelcome()
+        if (showAdminRecoveryDialog) {
+            showAdminRecoveryDialog = false
+        } else {
+            onBackToWelcome()
+        }
+    }
+
+    if (showAdminRecoveryDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isLoading) showAdminRecoveryDialog = false },
+            containerColor = DarkCharcoal,
+            icon = {
+                Icon(
+                    Icons.Default.AdminPanelSettings,
+                    contentDescription = null,
+                    tint = RoyalGold,
+                    modifier = Modifier.size(34.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Main Admin Recovery",
+                    color = RoyalGold,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Main Admin ($MAIN_ADMIN_BOOTSTRAP_EMAIL or current transferred Main Owner) access is verified strictly by Firebase Auth and server governance rules.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "Sign in with your verified Main Admin Google account below to restore full governance and admin access immediately.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Note: If you enabled Email/Password sign-in in Firebase Console and lost your password, reset it via Firebase Console → Authentication → Users.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NeonBlue
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showAdminRecoveryDialog = false
+                        triggerGoogleSignIn()
+                    },
+                    enabled = !isLoading,
+                    modifier = Modifier.testTag("admin_recovery_verify_button"),
+                    colors = ButtonDefaults.buttonColors(containerColor = RoyalGold, contentColor = DeepNavy)
+                ) {
+                    Text("Verify with Google", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showAdminRecoveryDialog = false },
+                    enabled = !isLoading
+                ) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 
     FuturisticBackdrop {
@@ -306,6 +413,7 @@ fun AuthScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -314,18 +422,53 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Column(
-                modifier = Modifier.widthIn(max = 520.dp),
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .animateContentSize(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Image(
-                    painter = painterResource(R.drawable.brand_logo),
-                    contentDescription = "Trade Riders Signals Logo",
-                    contentScale = ContentScale.Crop,
+                Box(
                     modifier = Modifier
-                        .size(96.dp)
+                        .size(102.dp)
                         .clip(CircleShape)
-                        .border(2.dp, ElectricGreen, CircleShape)
-                )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = !isLoading
+                        ) {
+                            val now = System.currentTimeMillis()
+                            val nextCount = if (now - lastTapMs > 3000L) 1 else logoTapCount + 1
+                            lastTapMs = now
+                            if (nextCount >= 10) {
+                                logoTapCount = 0
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showAdminRecoveryDialog = true
+                            } else {
+                                logoTapCount = nextCount
+                                if (nextCount >= 5) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        }
+                        .testTag("auth_logo_tap_target"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.brand_logo),
+                        contentDescription = "Trade Riders Signals Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(CircleShape)
+                            .border(2.dp, ElectricGreen, CircleShape)
+                    )
+                }
+                AnimatedVisibility(visible = logoTapCount in 5..9) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        NeonBadge(text = "ADMIN RECOVERY: $logoTapCount / 10", color = RoyalGold)
+                    }
+                }
                 Spacer(modifier = Modifier.height(16.dp))
                 NeonBadge(text = "GOOGLE IDENTITY VERIFICATION", color = NeonBlue)
                 Spacer(modifier = Modifier.height(12.dp))
@@ -336,12 +479,12 @@ fun AuthScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Authenticate with your Google account. New accounts start as FREE tier; VIP keys and Admin roles are verified strictly on the backend.",
+                    text = "Authenticate securely with your Google account. New accounts start as FREE tier; VIP keys and Admin roles are verified strictly on the backend.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 GlassCard(accentColor = ElectricGreen, modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -358,41 +501,38 @@ fun AuthScreen(
                     Text("• Admin / Main Admin: Server-authorized Signal & Key Console", style = MaterialTheme.typography.bodyMedium, color = CyberPurple)
                 }
 
-                if (errorMessage != null) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    GlassCard(accentColor = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = errorMessage ?: "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                Spacer(modifier = Modifier.height(12.dp))
+                GlassCard(accentColor = NeonBlue, modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Info, contentDescription = null, tint = NeonBlue, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Account Access & Recovery", style = MaterialTheme.typography.titleSmall, color = NeonBlue)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Google Sign-In is provisioned for instant login and registration. To add Email/Password auth, enable the Email/Password provider in Firebase Console.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+
+                AnimatedVisibility(visible = errorMessage != null) {
+                    Column {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        GlassCard(accentColor = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = errorMessage ?: "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Button(
-                    onClick = {
-                        errorMessage = null
-                        isLoading = true
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = {
-                                isLoading = false
-                                onAuthSuccess()
-                            },
-                            onAuthError = { msg ->
-                                isLoading = false
-                                errorMessage = msg
-                            },
-                            scope = scope,
-                            onAuthCancelled = {
-                                isLoading = false
-                                errorMessage = "Google Sign-In was cancelled. Tap below to try again."
-                            }
-                        )
-                    },
+                    onClick = { triggerGoogleSignIn() },
                     enabled = !isLoading,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -424,6 +564,7 @@ fun AuthScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = onBackToWelcome,
+                    enabled = !isLoading,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp),

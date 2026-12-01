@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -242,7 +242,11 @@ fun TradingBotDashboardScreen(
                 }
             }
         } else {
-            items(bots, key = { it.id }) { bot ->
+            itemsIndexed(
+                items = bots,
+                key = { index, bot -> bot.id.ifBlank { "bot_$index" } },
+                contentType = { _, _ -> "trading_bot_card" }
+            ) { _, bot ->
                 val statusColor = when (bot.parsedStatus) {
                     BotStatus.ARMED -> ElectricGreen
                     BotStatus.PAUSED -> NeonBlue
@@ -314,7 +318,9 @@ fun ExchangeConnectionScreen(
     var tradeOnlyConfirmed by remember { mutableStateOf(false) }
     var noWithdrawalConfirmed by remember { mutableStateOf(false) }
 
-    val matching = connections.filter { it.parsedExchange == exchange }
+    val matching = remember(connections, exchange) {
+        connections.filter { it.parsedExchange == exchange }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -406,7 +412,11 @@ fun ExchangeConnectionScreen(
 
         if (matching.isNotEmpty()) {
             item { Text("Active Connections", style = MaterialTheme.typography.titleMedium) }
-            items(matching, key = { it.id }) { conn ->
+            itemsIndexed(
+                items = matching,
+                key = { index, conn -> conn.id.ifBlank { "conn_$index" } },
+                contentType = { _, _ -> "exchange_connection_card" }
+            ) { _, conn ->
                 GlassCard(accentColor = ElectricGreen, modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -599,7 +609,11 @@ fun TradingHistoryScreen(
                 }
             }
         } else {
-            items(orders, key = { it.id }) { order ->
+            itemsIndexed(
+                items = orders,
+                key = { index, order -> order.id.ifBlank { "order_$index" } },
+                contentType = { _, _ -> "trading_order_card" }
+            ) { _, order ->
                 GlassCard(accentColor = NeonBlue, modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

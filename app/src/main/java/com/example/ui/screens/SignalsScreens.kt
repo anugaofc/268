@@ -106,6 +106,22 @@ fun SignalsFeedScreen(
     var filterStatus by remember { mutableStateOf<SignalStatus?>(null) }
     var filterDirection by remember { mutableStateOf<SignalDirection?>(null) }
     var searchQuery by remember { mutableStateOf("") }
+    val itemsList = remember(signalsState, mode, filterStatus, filterDirection, searchQuery) {
+        val data = (signalsState as? UiState.Success)?.data.orEmpty()
+        data.filter { sig ->
+            val matchesMode = when (mode) {
+                SignalsDeskMode.FREE_ONLY -> sig.parsedCategory == SignalCategory.FREE && sig.parsedStatus == SignalStatus.ACTIVE
+                SignalsDeskMode.VIP_ONLY -> sig.parsedCategory == SignalCategory.VIP && sig.parsedStatus == SignalStatus.ACTIVE
+                SignalsDeskMode.HISTORY -> sig.parsedStatus != SignalStatus.ACTIVE &&
+                    (filterStatus == null || sig.parsedStatus == filterStatus)
+            }
+            val matchesDir = filterDirection == null || sig.parsedDirection == filterDirection
+            val matchesSearch = searchQuery.isBlank() ||
+                sig.pair.contains(searchQuery.trim(), ignoreCase = true) ||
+                sig.coin.contains(searchQuery.trim(), ignoreCase = true)
+            matchesMode && matchesDir && matchesSearch
+        }
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -286,19 +302,6 @@ fun SignalsFeedScreen(
                     }
                 }
                 is UiState.Success -> {
-                    val itemsList = signalsState.data.filter { sig ->
-                        val matchesMode = when (mode) {
-                            SignalsDeskMode.FREE_ONLY -> sig.parsedCategory == SignalCategory.FREE && sig.parsedStatus == SignalStatus.ACTIVE
-                            SignalsDeskMode.VIP_ONLY -> sig.parsedCategory == SignalCategory.VIP && sig.parsedStatus == SignalStatus.ACTIVE
-                            SignalsDeskMode.HISTORY -> sig.parsedStatus != SignalStatus.ACTIVE &&
-                                (filterStatus == null || sig.parsedStatus == filterStatus)
-                        }
-                        val matchesDir = filterDirection == null || sig.parsedDirection == filterDirection
-                        val matchesSearch = searchQuery.isBlank() ||
-                            sig.pair.contains(searchQuery.trim(), ignoreCase = true) ||
-                            sig.coin.contains(searchQuery.trim(), ignoreCase = true)
-                        matchesMode && matchesDir && matchesSearch
-                    }
                     if (itemsList.isEmpty()) {
                         item {
                             EmptyStatePanel(
@@ -309,7 +312,7 @@ fun SignalsFeedScreen(
                             )
                         }
                     } else {
-                        items(itemsList, key = { it.id }) { sig ->
+                        items(itemsList, key = { it.id.ifBlank { it.hashCode() } }, contentType = { "signal_card" }) { sig ->
                             SignalSummaryCard(
                                 signal = sig,
                                 liveTicker = tickers[sig.pair],

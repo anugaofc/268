@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -198,7 +198,12 @@ fun AdminDashboardScreen(
         if (auditLogs.isEmpty()) {
             item { GlassCard(modifier = Modifier.fillMaxWidth()) { Text("No audit events logged yet.", color = TextSecondary) } }
         } else {
-            items(auditLogs.take(15), key = { it.id }) { log ->
+            val recentLogs = auditLogs.take(15)
+            itemsIndexed(
+                items = recentLogs,
+                key = { index, log -> log.id.ifBlank { "audit_$index" } },
+                contentType = { _, _ -> "audit_log" }
+            ) { _, log ->
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Text("${log.action} • ${log.target}", style = MaterialTheme.typography.titleMedium, color = NeonBlue)
                     Text(log.details, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
@@ -450,8 +455,9 @@ fun UserManagementScreen(
     var targetEmail by remember { mutableStateOf("") }
     var daysText by remember { mutableStateOf("30") }
 
-    val filtered = users.filter {
-        searchEmail.isBlank() || it.email.contains(searchEmail.trim(), ignoreCase = true)
+    val filtered = remember(users, searchEmail) {
+        val query = searchEmail.trim()
+        if (query.isBlank()) users else users.filter { it.email.contains(query, ignoreCase = true) }
     }
 
     LazyColumn(
@@ -502,7 +508,11 @@ fun UserManagementScreen(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        items(filtered, key = { it.uid }) { user ->
+        itemsIndexed(
+            items = filtered,
+            key = { index, user -> user.uid.ifBlank { "user_${user.email}_$index" } },
+            contentType = { _, _ -> "admin_user_row" }
+        ) { _, user ->
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -607,7 +617,11 @@ fun VipKeyManagementScreen(
                 }
             }
         }
-        items(keys, key = { it.keyCode }) { key ->
+        itemsIndexed(
+            items = keys,
+            key = { index, key -> key.keyCode.ifBlank { "vip_key_$index" } },
+            contentType = { _, _ -> "vip_key_row" }
+        ) { _, key ->
             val active = !key.revoked && !key.expired() && key.currentActivations < key.maxActivations
             GlassCard(accentColor = if (active) ElectricGreen else CrimsonLoss, modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -710,7 +724,11 @@ fun AdminManagementScreen(
                 }
             }
         }
-        items(admins, key = { it.uid }) { admin ->
+        itemsIndexed(
+            items = admins,
+            key = { index, admin -> admin.uid.ifBlank { "admin_${admin.email}_$index" } },
+            contentType = { _, _ -> "admin_row" }
+        ) { _, admin ->
             GlassCard(accentColor = if (admin.mainOwner) RoyalGold else CyberPurple, modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
@@ -730,7 +748,11 @@ fun AdminManagementScreen(
         }
         if (invites.isNotEmpty()) {
             item { Text("Pending Verified Invites", style = MaterialTheme.typography.titleMedium) }
-            items(invites, key = { it.email }) { inv ->
+            itemsIndexed(
+                items = invites,
+                key = { index, inv -> inv.email.ifBlank { "invite_$index" } },
+                contentType = { _, _ -> "admin_invite_row" }
+            ) { _, inv ->
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Text(inv.email, style = MaterialTheme.typography.bodyLarge)
                     Text("Awaiting first Google Sign-In", style = MaterialTheme.typography.labelSmall, color = AmberWarn)
@@ -796,7 +818,11 @@ fun MainAdminTransferScreen(
             }
         } else {
             item { Text("Select Recipient Administrator", style = MaterialTheme.typography.titleMedium) }
-            items(eligibleRecipients, key = { it.uid }) { admin ->
+            itemsIndexed(
+                items = eligibleRecipients,
+                key = { index, admin -> admin.uid.ifBlank { "recipient_${admin.email}_$index" } },
+                contentType = { _, _ -> "transfer_recipient_row" }
+            ) { _, admin ->
                 val isSelected = selectedAdmin?.uid == admin.uid
                 GlassCard(
                     accentColor = if (isSelected) ElectricGreen else CyberPurple,

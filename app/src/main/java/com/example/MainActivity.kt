@@ -5,6 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -158,17 +165,25 @@ fun AppRoot() {
 
     val user = currentUser
     if (user == null) {
-        when (unauthStage) {
-            UnauthStage.SPLASH -> SplashScreen(
-                onFinished = { unauthStage = UnauthStage.WELCOME }
-            )
-            UnauthStage.WELCOME -> WelcomeScreen(
-                onContinueToLogin = { unauthStage = UnauthStage.LOGIN }
-            )
-            UnauthStage.LOGIN -> AuthScreen(
-                onBackToWelcome = { unauthStage = UnauthStage.WELCOME },
-                onAuthSuccess = {}
-            )
+        AnimatedContent(
+            targetState = unauthStage,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(240)) togetherWith fadeOut(animationSpec = tween(180))
+            },
+            label = "unauth_stage_transition"
+        ) { stage ->
+            when (stage) {
+                UnauthStage.SPLASH -> SplashScreen(
+                    onFinished = { unauthStage = UnauthStage.WELCOME }
+                )
+                UnauthStage.WELCOME -> WelcomeScreen(
+                    onContinueToLogin = { unauthStage = UnauthStage.LOGIN }
+                )
+                UnauthStage.LOGIN -> AuthScreen(
+                    onBackToWelcome = { unauthStage = UnauthStage.WELCOME },
+                    onAuthSuccess = {}
+                )
+            }
         }
     } else {
         key(user.uid) {
@@ -270,6 +285,12 @@ private fun AuthenticatedTerminal(
         }
     }
 
+    fun safeNavigate(route: String) {
+        navController.navigate(route) {
+            launchSingleTop = true
+        }
+    }
+
     FuturisticBackdrop(reduceAnimations = reduceAnimations) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 720.dp
@@ -342,7 +363,21 @@ private fun AuthenticatedTerminal(
                     ) {
                         NavHost(
                             navController = navController,
-                            startDestination = Routes.DASHBOARD
+                            startDestination = Routes.DASHBOARD,
+                            enterTransition = {
+                                fadeIn(animationSpec = tween(220)) +
+                                    slideInHorizontally(animationSpec = tween(220)) { it / 16 }
+                            },
+                            exitTransition = {
+                                fadeOut(animationSpec = tween(180))
+                            },
+                            popEnterTransition = {
+                                fadeIn(animationSpec = tween(220))
+                            },
+                            popExitTransition = {
+                                fadeOut(animationSpec = tween(180)) +
+                                    slideOutHorizontally(animationSpec = tween(180)) { it / 16 }
+                            }
                         ) {
                             composable(Routes.DASHBOARD) {
                                 MainDashboardScreen(
@@ -354,15 +389,15 @@ private fun AuthenticatedTerminal(
                                     reduceAnimations = reduceAnimations,
                                     onNavigateFreeSignals = { navigateTopTab(Routes.FREE_SIGNALS) },
                                     onNavigateVipSignals = { navigateTopTab(Routes.VIP_SIGNALS) },
-                                    onNavigateVipActivation = { navController.navigate(Routes.VIP_ACTIVATION) },
-                                    onNavigateVipUpgrade = { navController.navigate(Routes.VIP_UPGRADE) },
-                                    onNavigateMarkets = { navController.navigate(Routes.LIVE_MARKET) },
+                                    onNavigateVipActivation = { safeNavigate(Routes.VIP_ACTIVATION) },
+                                    onNavigateVipUpgrade = { safeNavigate(Routes.VIP_UPGRADE) },
+                                    onNavigateMarkets = { safeNavigate(Routes.LIVE_MARKET) },
                                     onNavigateBots = { navigateTopTab(Routes.BOTS_DASHBOARD) },
-                                    onNavigateNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
-                                    onNavigateSettings = { navController.navigate(Routes.SETTINGS) },
-                                    onNavigateAdmin = { navController.navigate(Routes.ADMIN_DASHBOARD) },
+                                    onNavigateNotifications = { safeNavigate(Routes.NOTIFICATIONS) },
+                                    onNavigateSettings = { safeNavigate(Routes.SETTINGS) },
+                                    onNavigateAdmin = { safeNavigate(Routes.ADMIN_DASHBOARD) },
                                     onOpenSignalDetails = { id ->
-                                        if (id.isNotBlank()) navController.navigate("signal_details/$id")
+                                        if (id.isNotBlank()) safeNavigate("signal_details/$id")
                                     },
                                     onRefreshMarkets = { viewModel.refreshLiveMarkets() }
                                 )
@@ -375,12 +410,12 @@ private fun AuthenticatedTerminal(
                                     signalsState = signalsState,
                                     marketState = marketState,
                                     onOpenSignalDetails = { id ->
-                                        if (id.isNotBlank()) navController.navigate("signal_details/$id")
+                                        if (id.isNotBlank()) safeNavigate("signal_details/$id")
                                     },
-                                    onCreateSignal = { navController.navigate(Routes.CREATE_SIGNAL) },
-                                    onNavigateVipActivation = { navController.navigate(Routes.VIP_ACTIVATION) },
-                                    onNavigateVipUpgrade = { navController.navigate(Routes.VIP_UPGRADE) },
-                                    onNavigateHistory = { navController.navigate(Routes.SIGNAL_HISTORY) }
+                                    onCreateSignal = { safeNavigate(Routes.CREATE_SIGNAL) },
+                                    onNavigateVipActivation = { safeNavigate(Routes.VIP_ACTIVATION) },
+                                    onNavigateVipUpgrade = { safeNavigate(Routes.VIP_UPGRADE) },
+                                    onNavigateHistory = { safeNavigate(Routes.SIGNAL_HISTORY) }
                                 )
                             }
 
@@ -391,12 +426,12 @@ private fun AuthenticatedTerminal(
                                     signalsState = signalsState,
                                     marketState = marketState,
                                     onOpenSignalDetails = { id ->
-                                        if (id.isNotBlank()) navController.navigate("signal_details/$id")
+                                        if (id.isNotBlank()) safeNavigate("signal_details/$id")
                                     },
-                                    onCreateSignal = { navController.navigate(Routes.CREATE_SIGNAL) },
-                                    onNavigateVipActivation = { navController.navigate(Routes.VIP_ACTIVATION) },
-                                    onNavigateVipUpgrade = { navController.navigate(Routes.VIP_UPGRADE) },
-                                    onNavigateHistory = { navController.navigate(Routes.SIGNAL_HISTORY) }
+                                    onCreateSignal = { safeNavigate(Routes.CREATE_SIGNAL) },
+                                    onNavigateVipActivation = { safeNavigate(Routes.VIP_ACTIVATION) },
+                                    onNavigateVipUpgrade = { safeNavigate(Routes.VIP_UPGRADE) },
+                                    onNavigateHistory = { safeNavigate(Routes.SIGNAL_HISTORY) }
                                 )
                             }
 
@@ -407,11 +442,11 @@ private fun AuthenticatedTerminal(
                                     signalsState = signalsState,
                                     marketState = marketState,
                                     onOpenSignalDetails = { id ->
-                                        if (id.isNotBlank()) navController.navigate("signal_details/$id")
+                                        if (id.isNotBlank()) safeNavigate("signal_details/$id")
                                     },
-                                    onCreateSignal = { navController.navigate(Routes.CREATE_SIGNAL) },
-                                    onNavigateVipActivation = { navController.navigate(Routes.VIP_ACTIVATION) },
-                                    onNavigateVipUpgrade = { navController.navigate(Routes.VIP_UPGRADE) },
+                                    onCreateSignal = { safeNavigate(Routes.CREATE_SIGNAL) },
+                                    onNavigateVipActivation = { safeNavigate(Routes.VIP_ACTIVATION) },
+                                    onNavigateVipUpgrade = { safeNavigate(Routes.VIP_UPGRADE) },
                                     onNavigateHistory = {},
                                     onBack = { navController.popBackStack() }
                                 )
@@ -431,7 +466,7 @@ private fun AuthenticatedTerminal(
                                     armedBots = bots.filter { it.enabled && !it.emergencyStopped },
                                     onBack = { navController.popBackStack() },
                                     onEditSignal = { id ->
-                                        if (id.isNotBlank()) navController.navigate("edit_signal/$id")
+                                        if (id.isNotBlank()) safeNavigate("edit_signal/$id")
                                     },
                                     onToggleTpHit = viewModel::toggleTpHit,
                                     onUpdateStatus = viewModel::updateSignalStatus,
@@ -457,12 +492,12 @@ private fun AuthenticatedTerminal(
                                     connections = connections,
                                     bots = bots,
                                     orders = orders,
-                                    onConnectBinance = { navController.navigate(Routes.CONNECT_BINANCE) },
-                                    onConnectBybit = { navController.navigate(Routes.CONNECT_BYBIT) },
-                                    onConfigureBot = { botId -> navController.navigate("bot_config/${botId ?: "new"}") },
-                                    onViewHistory = { navController.navigate(Routes.TRADING_HISTORY) },
+                                    onConnectBinance = { safeNavigate(Routes.CONNECT_BINANCE) },
+                                    onConnectBybit = { safeNavigate(Routes.CONNECT_BYBIT) },
+                                    onConfigureBot = { botId -> safeNavigate("bot_config/${botId ?: "new"}") },
+                                    onViewHistory = { safeNavigate(Routes.TRADING_HISTORY) },
                                     onEmergencyStop = viewModel::emergencyStopBots,
-                                    onNavigateVipActivation = { navController.navigate(Routes.VIP_ACTIVATION) }
+                                    onNavigateVipActivation = { safeNavigate(Routes.VIP_ACTIVATION) }
                                 )
                             }
 
@@ -520,11 +555,11 @@ private fun AuthenticatedTerminal(
                             composable(Routes.PROFILE) {
                                 UserProfileScreen(
                                     profile = profile,
-                                    onNavigateVipUpgrade = { navController.navigate(Routes.VIP_UPGRADE) },
-                                    onNavigateVipActivation = { navController.navigate(Routes.VIP_ACTIVATION) },
-                                    onNavigateSignalHistory = { navController.navigate(Routes.SIGNAL_HISTORY) },
-                                    onNavigateSettings = { navController.navigate(Routes.SETTINGS) },
-                                    onNavigateAdmin = { navController.navigate(Routes.ADMIN_DASHBOARD) },
+                                    onNavigateVipUpgrade = { safeNavigate(Routes.VIP_UPGRADE) },
+                                    onNavigateVipActivation = { safeNavigate(Routes.VIP_ACTIVATION) },
+                                    onNavigateSignalHistory = { safeNavigate(Routes.SIGNAL_HISTORY) },
+                                    onNavigateSettings = { safeNavigate(Routes.SETTINGS) },
+                                    onNavigateAdmin = { safeNavigate(Routes.ADMIN_DASHBOARD) },
                                     onLogout = {
                                         signOutUser(credentialManager, scope, onSignOutComplete = onSignedOut)
                                     },
@@ -542,7 +577,7 @@ private fun AuthenticatedTerminal(
                                     isBusy = isBusy,
                                     onBack = { navController.popBackStack() },
                                     onRequestVip = viewModel::requestVipUpgrade,
-                                    onGoToActivation = { navController.navigate(Routes.VIP_ACTIVATION) }
+                                    onGoToActivation = { safeNavigate(Routes.VIP_ACTIVATION) }
                                 )
                             }
 
@@ -584,12 +619,12 @@ private fun AuthenticatedTerminal(
                                     stats = adminStats,
                                     auditLogs = adminLogs,
                                     onBack = { navController.popBackStack() },
-                                    onCreateSignal = { navController.navigate(Routes.CREATE_SIGNAL) },
-                                    onUserManagement = { navController.navigate(Routes.USER_MANAGEMENT) },
-                                    onVipKeyManagement = { navController.navigate(Routes.VIP_KEY_MANAGEMENT) },
-                                    onAdminManagement = { navController.navigate(Routes.ADMIN_MANAGEMENT) },
-                                    onMainAdminTransfer = { navController.navigate(Routes.MAIN_ADMIN_TRANSFER) },
-                                    onSettings = { navController.navigate(Routes.SETTINGS) }
+                                    onCreateSignal = { safeNavigate(Routes.CREATE_SIGNAL) },
+                                    onUserManagement = { safeNavigate(Routes.USER_MANAGEMENT) },
+                                    onVipKeyManagement = { safeNavigate(Routes.VIP_KEY_MANAGEMENT) },
+                                    onAdminManagement = { safeNavigate(Routes.ADMIN_MANAGEMENT) },
+                                    onMainAdminTransfer = { safeNavigate(Routes.MAIN_ADMIN_TRANSFER) },
+                                    onSettings = { safeNavigate(Routes.SETTINGS) }
                                 )
                             }
 
@@ -662,7 +697,7 @@ private fun AuthenticatedTerminal(
                                     onBack = { navController.popBackStack() },
                                     onAddAdmin = viewModel::addAdminByEmail,
                                     onRemoveAdmin = viewModel::removeAdmin,
-                                    onNavigateTransfer = { navController.navigate(Routes.MAIN_ADMIN_TRANSFER) }
+                                    onNavigateTransfer = { safeNavigate(Routes.MAIN_ADMIN_TRANSFER) }
                                 )
                             }
 
