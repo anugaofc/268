@@ -3,31 +3,37 @@ name: Android CI & Release Build
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
-    name: Build, Test & Package APK/AAB
+    name: Build, Test & Release APK/AAB
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up JDK 21 (setup-java@v5)
+        uses: actions/setup-java@v5
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK Build-Tools & Platforms
+      - name: Accept SDK Licenses & Install Android 36 Platforms
         run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager "platforms;android-36.1" || true
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
@@ -40,7 +46,7 @@ jobs:
             base64 --decode debug.keystore.base64 > debug.keystore
           fi
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android \
+            keytool -genkeypair -noprompt -v -keystore debug.keystore -storepass android \
               -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
@@ -50,7 +56,7 @@ jobs:
           GS_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "${GS_JSON}" ]; then
-            python3 -c '
+            python3 - <<'PYEOF'
           import base64, json, os
           raw = os.environ["GS_JSON"].strip()
           data = raw if raw.startswith("{") else base64.b64decode(raw).decode("utf-8")
@@ -58,7 +64,7 @@ jobs:
           with open("app/google-services.json", "w", encoding="utf-8") as f:
               f.write(data)
           print("Applied GOOGLE_SERVICES_JSON from GitHub Secrets.")
-          '
+          PYEOF
           elif [ -f app/google-services.json ]; then
             echo "Using repository app/google-services.json."
           else
@@ -66,7 +72,7 @@ jobs:
             exit 1
           fi
 
-      - name: Prepare Release Signing Keystore (Auto-Generated Fallback if Secrets Unset)
+      - name: Prepare Release Signing Keystore
         env:
           SECRET_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           SECRET_STORE_PASS: ${{ secrets.STORE_PASSWORD }}
@@ -85,7 +91,7 @@ jobs:
           else
             GEN_PASS=$(openssl rand -hex 16)
             echo "::add-mask::${GEN_PASS}"
-            keytool -genkeypair -v -keystore "${KEYSTORE_FILE}" \
+            keytool -genkeypair -noprompt -v -keystore "${KEYSTORE_FILE}" \
               -storepass "${GEN_PASS}" -alias upload -keypass "${GEN_PASS}" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Trade Riders Signals,O=Trade Riders,C=US"
@@ -96,7 +102,7 @@ jobs:
             echo "### Auto-Generated Release Keystore Fingerprints" >> "$GITHUB_STEP_SUMMARY"
             echo "Add these SHA-1/SHA-256 values in Firebase Console if you want Google Sign-In on this CI release build:" >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
-            keytool -list -v -keystore "${KEYSTORE_FILE}" -storepass "${GEN_PASS}" -alias upload | grep -E "SHA1:|SHA256:" >> "$GITHUB_STEP_SUMMARY"
+            (keytool -list -v -keystore "${KEYSTORE_FILE}" -storepass "${GEN_PASS}" -alias upload | grep -E "SHA1:|SHA256:") >> "$GITHUB_STEP_SUMMARY" || true
             echo '```' >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -111,8 +117,21 @@ jobs:
 
       - name: Verify Signed Release APK Signature
         run: |
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | head -n 1)
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "Error: apksigner not found under $SDK_DIR/build-tools"
+            exit 1
+          fi
           "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
+
+      - name: Stage Release Files
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p release-assets
+          cp app/build/outputs/apk/debug/app-debug.apk release-assets/TradeRidersSignals-v1.0.0-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk release-assets/TradeRidersSignals-v1.0.0-release.apk
+          cp app/build/outputs/bundle/release/app-release.aab release-assets/TradeRidersSignals-v1.0.0-release.aab
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
@@ -127,3 +146,18 @@ jobs:
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/bundle/release/*.aab
+
+      - name: Publish APKs & AAB to GitHub Releases
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.0-build.{0}', github.run_number) }}
+          name: Trade Riders Signals ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.0 (Build {0})', github.run_number) }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            release-assets/TradeRidersSignals-v1.0.0-debug.apk
+            release-assets/TradeRidersSignals-v1.0.0-release.apk
+            release-assets/TradeRidersSignals-v1.0.0-release.aab
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
