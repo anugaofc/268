@@ -35,7 +35,7 @@ service cloud.firestore {
     function isBootstrapMainAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'anugaofc@gmail.com';
+        && request.auth.token.email == 'anugaofficial@gmail.com';
     }
 
     function hasGovernance() {

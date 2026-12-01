@@ -100,8 +100,12 @@ class TradeRidersRepository(
             val currentUid = requireUserId()
             check(currentUid == uid) { "Session mismatch." }
 
-            val cleanEmail = email.trim().lowercase()
-            val safeName = displayName.trim().ifBlank { cleanEmail.substringBefore("@") }.ifBlank { "Trader" }.take(80)
+            val cleanEmail = email.ifBlank { auth.currentUser?.email.orEmpty() }.trim().lowercase()
+            require(cleanEmail.length in 3..128 && cleanEmail.contains("@")) {
+                "Verified account email is missing from authentication token."
+            }
+            val safeName = displayName.ifBlank { auth.currentUser?.displayName.orEmpty() }
+                .trim().ifBlank { cleanEmail.substringBefore("@") }.ifBlank { "Trader" }.take(80)
             val userRef = db.collection("users").document(uid)
             val userSnap = userRef.get().await()
 
@@ -173,13 +177,14 @@ class TradeRidersRepository(
             }
 
             // Check if user has a pending admin invite by email
-            val inviteRef = db.collection("admin_invites").document(cleanEmail)
+            val canQueryInvite = !cleanEmail.contains("/") && !cleanEmail.contains(" ")
+            val inviteRef = if (canQueryInvite) db.collection("admin_invites").document(cleanEmail) else null
             val inviteSnap = try {
-                inviteRef.get().await()
+                inviteRef?.get()?.await()
             } catch (_: Exception) {
                 null
             }
-            if (inviteSnap != null && inviteSnap.exists() && adminSnap != null && !adminSnap.exists()) {
+            if (inviteRef != null && inviteSnap != null && inviteSnap.exists() && adminSnap != null && !adminSnap.exists()) {
                 val batch = db.batch()
                 batch.set(
                     adminRef,

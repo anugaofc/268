@@ -19,7 +19,7 @@ Premium Android cryptocurrency signal, live market telemetry, and testnet-first 
 
 ## Role-Based Access Control (RBAC)
 
-- **Main Admin**: `anugaofc@gmail.com` (bootstrapped via verified Google email; supports atomic Main Admin ownership transfer to an existing administrator, removing the prior owner's Main Admin privileges so two Main Admins can never exist simultaneously).
+- **Main Admin**: `anugaofficial@gmail.com` (bootstrapped via verified Google email; supports atomic Main Admin ownership transfer to an existing administrator, removing the prior owner's Main Admin privileges so two Main Admins can never exist simultaneously).
 - **Administrator**: Authorized by the Main Admin (`admins/{uid}` or `admin_invites/{email}`). Can create/edit/delete signals, mark TP1–TP6 achieved, manage VIP keys, and manage VIP users.
 - **VIP User**: Activated atomically via unique `vip_keys/{keyCode}` redemption or admin grant. Unlocks VIP signals, trading bot configuration, and execution history.
 - **FREE User**: Default role upon Google Sign-In. Accesses FREE signals, live markets, and personal profile.

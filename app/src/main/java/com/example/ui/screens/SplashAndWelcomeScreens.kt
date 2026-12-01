@@ -108,14 +108,18 @@ fun SplashScreen(
     )
 
     LaunchedEffect(Unit) {
+        var settled = false
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
-            onAuthSuccess = {},
-            onUnauthenticated = {},
+            onAuthSuccess = { settled = true },
+            onUnauthenticated = { settled = true },
             scope = scope
         )
-        delay(1500L)
+        delay(1300L)
+        if (!settled) {
+            delay(1000L)
+        }
         onFinished()
     }
 

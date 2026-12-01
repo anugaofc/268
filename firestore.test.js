@@ -9,7 +9,7 @@ const fs = require("node:fs");
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const MAIN_ADMIN_UID = "main_admin_uid";
-const MAIN_ADMIN_EMAIL = "anugaofc@gmail.com";
+const MAIN_ADMIN_EMAIL = "anugaofficial@gmail.com";
 const ALICE_UID = "alice_123";
 const ALICE_EMAIL = "alice@example.com";
 const BOB_UID = "bob_456";

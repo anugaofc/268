@@ -6,7 +6,7 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
-const val MAIN_ADMIN_BOOTSTRAP_EMAIL = "anugaofc@gmail.com"
+const val MAIN_ADMIN_BOOTSTRAP_EMAIL = "anugaofficial@gmail.com"
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
